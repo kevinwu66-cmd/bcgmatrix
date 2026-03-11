@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BCG 矩陣：資源保衛戰 (高階經理人模擬)</title>
+    <style>
+        :root {
+            --bg-color: #0f172a; --card-bg: #1e293b; --text-main: #f8fafc;
+            --accent: #38bdf8; --danger: #ef4444; --success: #10b981; --warning: #f59e0b;
+        }
+        body { font-family: 'Segoe UI', "Microsoft JhengHei", sans-serif; background-color: var(--bg-color); color: var(--text-main); margin: 0; padding: 20px; }
+        .container { max-width: 1100px; margin: 0 auto; }
+        
+        header { text-align: center; margin-bottom: 30px; border-bottom: 1px solid #334155; padding-bottom: 20px; }
+        h1 { color: var(--accent); margin: 0 0 10px 0; }
+        
+        .dashboard { display: flex; justify-content: space-between; background: var(--card-bg); padding: 20px; border-radius: 12px; margin-bottom: 20px; border: 1px solid #334155; position: sticky; top: 10px; z-index: 100; box-shadow: 0 4px 6px rgba(0,0,0,0.3); }
+        .stat { text-align: center; }
+        .stat small { display: block; color: #94a3b8; font-size: 0.85rem; }
+        .stat span { font-size: 1.8rem; font-weight: bold; color: var(--accent); }
+        .budget-warning { color: var(--danger) !important; }
+
+        .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 20px; }
+        
+        .sbu-card { background: var(--card-bg); border-radius: 12px; padding: 20px; border: 2px solid #334155; transition: 0.3s; }
+        .sbu-card:hover { border-color: #475569; }
+        .sbu-header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #334155; padding-bottom: 10px; margin-bottom: 15px; }
+        .sbu-header h3 { margin: 0; font-size: 1.2rem; }
+        
+        .data-row { display: flex; justify-content: space-between; margin-bottom: 8px; font-size: 0.9rem; color: #cbd5e1; }
+        .data-row strong { color: #f8fafc; }
+
+        .control-group { margin-top: 15px; background: #0f172a; padding: 15px; border-radius: 8px; }
+        .control-group label { display: block; margin-bottom: 5px; font-size: 0.9rem; color: #94a3b8; }
+        select { width: 100%; padding: 8px; background: #1e293b; color: white; border: 1px solid #334155; border-radius: 4px; margin-bottom: 15px; font-size: 1rem; }
+        
+        .slider-container { display: flex; align-items: center; gap: 10px; }
+        input[type="range"] { flex-grow: 1; accent-color: var(--accent); }
+        .val-display { width: 40px; text-align: right; font-weight: bold; }
+        
+        .checkbox-group { display: flex; align-items: center; gap: 8px; margin-top: 10px; color: var(--danger); font-size: 0.9rem; font-weight: bold; }
+
+        .btn-submit { display: block; width: 100%; padding: 15px; background: var(--accent); color: #0f172a; border: none; border-radius: 8px; font-size: 1.2rem; font-weight: bold; cursor: pointer; margin-top: 30px; transition: 0.2s; }
+        .btn-submit:disabled { background: #475569; cursor: not-allowed; }
+        .btn-submit:hover:not(:disabled) { background: #0ea5e9; }
+
+        #log-area { margin-top: 30px; background: #000; padding: 20px; border-radius: 12px; font-family: 'Courier New', Courier, monospace; font-size: 0.95rem; max-height: 300px; overflow-y: auto; line-height: 1.5; border: 1px solid #334155; }
+        .log-round { color: var(--warning); font-weight: bold; margin-top: 15px; margin-bottom: 5px; border-bottom: 1px dashed #334155; padding-bottom: 5px; }
+        .log-success { color: var(--success); }
+        .log-error { color: var(--danger); }
+        .log-info { color: var(--accent); }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <header>
+        <h1>💼 BCG 矩陣：資源保衛戰</h1>
+        <p>請根據市場成長率與相對市占率，正確標示四項事業單位 (SBU)，並分配從「金牛」賺來的有限預算。</p>
+    </header>
+
+    <div class="dashboard">
+        <div class="stat"><small>目前回合</small><span id="ui-round">1 / 3</span></div>
+        <div class="stat"><small>可用預算籌碼 (百萬)</small><span id="ui-budget">100</span></div>
+        <div class="stat"><small>企業總價值 (百萬)</small><span id="ui-value">500</span></div>
+    </div>
+
+    <div class="grid" id="sbu-container">
+        </div>
+
+    <button class="btn-submit" id="btn-execute" onclick="executeTurn()">執行本回合戰略 (Execute Strategy)</button>
+
+    <div id="log-area">
+        <div class="log-info">> 系統初始化... 準備接收 CEO 決策。</div>
+        <div class="log-info">> 提示：相對市場占有率 > 1.0 代表你是市場領導者。</div>
+    </div>
+</div>
+
+<script>
+    // 定義 4 個 SBU 的初始狀態
+    let sbus = [
+        { id: 'A', name: 'Alpha 雲端運算', growth: 18, relShare: 1.5, type: 'Star', value: 200, isDivested: false },
+        { id: 'B', name: 'Beta 傳統 ERP', growth: 2, relShare: 2.5, type: 'Cow', value: 150, isDivested: false },
+        { id: 'C', name: 'Gamma VR 穿戴設備', growth: 22, relShare: 0.3, type: 'QM', value: 100, isDivested: false },
+        { id: 'D', name: 'Delta MP3 播放器', growth: -5, relShare: 0.2, type: 'Dog', value: 50, isDivested: false }
+    ];
+
+    let currentRound = 1;
+    let maxRounds = 3;
+    let budget = 100;
+    let totalValue = 500;
+
+    function initUI() {
+        const container = document.getElementById('sbu-container');
+        container.innerHTML = '';
+
+        sbus.forEach((sbu, index) => {
+            if (sbu.isDivested) {
+                container.innerHTML += `
+                    <div class="sbu-card" style="opacity: 0.5;">
+                        <div class="sbu-header"><h3>${sbu.name}</h3> <span style="color:var(--danger)">已撤資 (Divested)</span></div>
+                        <p>該事業已被出售，停止營運。</p>
+                    </div>`;
+                return;
+            }
+
+            container.innerHTML += `
+                <div class="sbu-card" id="card-${sbu.id}">
+                    <div class="sbu-header">
+                        <h3>${sbu.name}</h3>
+                        <span style="color:var(--accent); font-weight:bold;">價值: $${sbu.value}M</span>
+                    </div>
+                    <div class="data-row"><span>市場成長率:</span> <strong>${sbu.growth}%</strong></div>
+                    <div class="data-row"><span>相對市場占有率:</span> <strong>${sbu.relShare}x</strong></div>
+                    
+                    <div class="control-group">
+                        <label>1. 矩陣定位 (Classification)：</label>
+                        <select id="class-${sbu.id}">
+                            <option value="">-- 請選擇定位 --</option>
+                            <option value="Star">明星 (Star)</option>
+                            <option value="Cow">金牛 (Cash Cow)</option>
+                            <option value="QM">待決問題 (Question Mark)</option>
+                            <option value="Dog">狗 (Dog)</option>
+                        </select>
+
+                        <label>2. 資源分配 (百萬)：</label>
+                        <div class="slider-container">
+                            <input type="range" id="inv-${sbu.id}" min="0" max="100" value="0" oninput="updateBudget()">
+                            <span class="val-display" id="val-${sbu.id}">0</span>
+                        </div>
+                        
+                        ${sbu.id === 'D' || sbu.id === 'C' ? `
+                        <div class="checkbox-group">
+                            <input type="checkbox" id="divest-${sbu.id}" onchange="updateBudget()"> 
+                            <label for="divest-${sbu.id}" style="color:var(--danger); margin:0;">果斷撤資 (Harvest/Divest) [+現金]</label>
+                        </div>` : ''}
+                    </div>
+                </div>
+            `;
+        });
+        updateBudget();
+    }
+
+    function updateBudget() {
+        let used = 0;
+        sbus.forEach(sbu => {
+            if (!sbu.isDivested) {
+                let invNode = document.getElementById(`inv-${sbu.id}`);
+                let divestNode = document.getElementById(`divest-${sbu.id}`);
+                
+                if (divestNode && divestNode.checked) {
+                    invNode.value = 0;
+                    invNode.disabled = true;
+                } else if (invNode) {
+                    invNode.disabled = false;
+                    used += parseInt(invNode.value);
+                    document.getElementById(`val-${sbu.id}`).innerText = invNode.value;
+                }
+            }
+        });
+
+        let remaining = budget - used;
+        const budgetUI = document.getElementById('ui-budget');
+        budgetUI.innerText = remaining;
+
+        const btn = document.getElementById('btn-execute');
+        if (remaining < 0) {
+            budgetUI.classList.add('budget-warning');
+            btn.disabled = true;
+            btn.innerText = "預算透支！請重新分配";
+        } else {
+            budgetUI.classList.remove('budget-warning');
+            btn.disabled = false;
+            btn.innerText = "執行本回合戰略 (Execute Strategy)";
+        }
+    }
+
+    function log(msg, type = '') {
+        const logArea = document.getElementById('log-area');
+        let className = type ? `log-${type}` : '';
+        logArea.innerHTML += `<div class="${className}">${msg}</div>`;
+        logArea.scrollTop = logArea.scrollHeight;
+    }
+
+    function executeTurn() {
+        // 驗證是否都有選擇定位
+        for (let sbu of sbus) {
+            if (!sbu.isDivested) {
+                let classification = document.getElementById(`class-${sbu.id}`).value;
+                if (!classification) {
+                    alert(`請為 ${sbu.name} 選擇一個矩陣定位！`);
+                    return;
+                }
+            }
+        }
+
+        log(`=== 第 ${currentRound} 回合結算 ===`, 'log-round');
+        
+        let newBudget = 0; // 下回合的預算來源主要靠金牛
+        let tempTotalValue = 0;
+
+        sbus.forEach(sbu => {
+            if (sbu.isDivested) return;
+
+            let classification = document.getElementById(`class-${sbu.id}`).value;
+            let inv = parseInt(document.getElementById(`inv-${sbu.id}`).value);
+            let divestNode = document.getElementById(`divest-${sbu.id}`);
+            let isDivesting = divestNode ? divestNode.checked : false;
+
+            // 1. 檢查定位是否正確
+            let classCorrect = (classification === sbu.type);
+            let penalty = classCorrect ? 1 : 0.7; // 標錯定位導致資源運用效率剩 70%
+
+            if (!classCorrect && !isDivesting) {
+                log(`[錯誤] ${sbu.name} 定位錯誤！你將 ${sbu.type} 誤判為 ${classification}，產生策略錯位懲罰。`, 'log-error');
+            }
+
+            // 2. 計算各 SBU 的財務邏輯
+            if (isDivesting) {
+                log(`[撤資] 你果斷放棄了 ${sbu.name}，一次性變現 $${Math.floor(sbu.value * 0.5)}M 補充預算。`, 'log-info');
+                newBudget += Math.floor(sbu.value * 0.5);
+                sbu.isDivested = true;
+                sbu.value = 0;
+            } 
+            else if (sbu.type === 'Star') {
+                if (inv >= 40) {
+                    sbu.value += Math.floor(inv * 1.5 * penalty);
+                    log(`[明星] 重金投資 ${sbu.name} 成功！市場占有率鞏固，價值大幅提升。`, 'log-success');
+                } else {
+                    sbu.value -= 20;
+                    sbu.type = 'QM'; // 投資不足掉級
+                    log(`[明星] ${sbu.name} 投資不足 (<40M)。在高速成長市場中流失市占率，退化為「待決問題」！`, 'log-error');
+                }
+            }
+            else if (sbu.type === 'Cow') {
+                if (inv > 20) {
+                    log(`[金牛] 警告！你對 ${sbu.name} 過度投資。金牛只需維持基本投資，多餘資金被浪費了。`, 'log-error');
+                    sbu.value += Math.floor(inv * 0.2); 
+                    newBudget += 60; // 依然產出現金
+                } else if (inv >= 10) {
+                    log(`[金牛] ${sbu.name} 穩定運作，為企業產出大量現金 (+$80M)！`, 'log-success');
+                    sbu.value += 5;
+                    newBudget += 80;
+                } else {
+                    sbu.value -= 30;
+                    newBudget += 30;
+                    log(`[金牛] ${sbu.name} 缺乏基本維護資金，產金能力衰退！`, 'log-error');
+                }
+            }
+            else if (sbu.type === 'QM') {
+                if (inv >= 50) {
+                    sbu.type = 'Star';
+                    sbu.value += Math.floor(inv * 2.0 * penalty);
+                    log(`[待決問題] 豪賭成功！${sbu.name} 獲得充足銀彈，成功搶下市占，晉升為「明星」！`, 'log-success');
+                } else if (inv > 0) {
+                    sbu.value -= 10;
+                    log(`[待決問題] ${sbu.name} 陷入沉沒成本陷阱。投資了資金但不足以改變市占率，資金打水漂。`, 'log-error');
+                } else {
+                    sbu.type = 'Dog';
+                    log(`[待決問題] 放棄投資 ${sbu.name}，其市占率進一步萎縮，淪為「狗」。`, 'log-info');
+                }
+            }
+            else if (sbu.type === 'Dog') {
+                if (inv > 0) {
+                    sbu.value -= inv; // 倒扣
+                    log(`[狗] 嚴重失誤！你竟然將寶貴的資源投資在 ${sbu.name} 上，不僅無法成長還造成虧損。`, 'log-error');
+                } else {
+                    sbu.value -= 10;
+                    log(`[狗] ${sbu.name} 苟延殘喘，緩慢消耗企業價值。建議盡早撤資。`, 'log-warning');
+                }
+            }
+
+            tempTotalValue += sbu.value;
+        });
+
+        totalValue = tempTotalValue;
+        budget = newBudget + (budget - parseInt(document.getElementById('ui-budget').innerText)); // 剩餘預算累加
+        
+        document.getElementById('ui-value').innerText = totalValue;
+
+        currentRound++;
+        if (currentRound > maxRounds) {
+            endGame();
+        } else {
+            document.getElementById('ui-round').innerText = `${currentRound} / ${maxRounds}`;
+            initUI(); // 重新渲染下一回合的 UI
+        }
+    }
+
+    function endGame() {
+        document.getElementById('sbu-container').innerHTML = '';
+        document.getElementById('btn-execute').style.display = 'none';
+        
+        let finalRank = "";
+        if (totalValue > 800) finalRank = "🏆 傳奇 CEO！你完美運用了 BCG 矩陣，榨取金牛，扶植明星，果斷砍狗！";
+        else if (totalValue > 500) finalRank = "🥈 合格經理人。企業平穩發展，但資源配置仍有優化空間。";
+        else finalRank = "💥 破產邊緣。策略錯位或陷入待決問題的無底洞，建議重讀行銷學第二章。";
+
+        log(`=== 模擬結束 ===`, 'log-round');
+        log(`最終企業價值：$${totalValue}M`, 'log-info');
+        log(`評價：${finalRank}`, 'log-success');
+
+        document.getElementById('sbu-container').innerHTML = `
+            <div style="grid-column: span 2; text-align: center; padding: 40px; background: #1e293b; border-radius: 12px;">
+                <h2 style="color:var(--accent); font-size:2rem;">遊戲結束</h2>
+                <p style="font-size:1.2rem;">最終企業價值：<strong>$${totalValue}M</strong></p>
+                <p style="color:var(--warning); font-size:1.2rem;">${finalRank}</p>
+                <button class="btn-submit" style="width: 200px; margin: 20px auto;" onclick="location.reload()">重新挑戰</button>
+            </div>
+        `;
+    }
+
+    // 啟動遊戲
+    initUI();
+</script>
+
+</body>
+</html>
